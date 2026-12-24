@@ -24,5 +24,6 @@ All need the Fabric and Mojang download hosts. Where those are blocked, push and
 
 - `QuartzBotClient`: entry point and `/quartz` commands.
 - `QuartzMiner`: one mining session, including when it stops.
-- `BorrowedSettings`: changes Baritone's global settings for a session and restores them.
+- `QuartzProcess`: the Baritone process that picks goals each tick.
+- `OreFinder`: finds the nearest usable ore.
 - `src/worldtest`: separate test mod, not shipped.

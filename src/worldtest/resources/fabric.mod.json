@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "quartz-bot-worldtest",
+  "version": "1.0.0",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["io.github.bigvogs21.quartz.worldtest.WorldTest"]
+  },
+  "depends": {
+    "quartz-bot": "*"
+  }
+}

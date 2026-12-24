@@ -1,5 +1,7 @@
 package io.github.bigvogs21.quartz.worldtest;
 
+import baritone.api.BaritoneAPI;
+import baritone.api.behavior.IPathingBehavior;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
@@ -63,13 +65,14 @@ public final class WorldTest implements ClientModInitializer {
             return;
         }
         if (ticks == SETTLE_TICKS) {
-            LOGGER.info("Round {}: starting at {}", round, client.player.blockPosition());
+            LOGGER.info("Round {}: starting at {}", round, client.player.blockPosition().toShortString());
             client.player.connection.sendCommand("quartz start");
         } else if (ticks > SETTLE_TICKS) {
             Item wanted = round == 0 ? Items.QUARTZ : Items.NETHER_QUARTZ_ORE;
             int collected = client.player.getInventory().countItem(wanted);
             if (ticks % 100 == 0) {
-                LOGGER.info("Round {}: tick {}, at {}, collected {}", round, ticks, client.player.blockPosition(), collected);
+                LOGGER.info("Round {}: tick {}, at {}, collected {}, goal {}", round, ticks,
+                        client.player.blockPosition().toShortString(), collected, describeGoal());
             }
             if (collected >= WANTED) {
                 LOGGER.info("Round {}: collected {} of {}", round, collected, wanted);
@@ -83,6 +86,12 @@ public final class WorldTest implements ClientModInitializer {
                 end("WORLD TEST FAILED: collected " + collected + " of " + wanted + " in round " + round);
             }
         }
+    }
+
+    private static String describeGoal() {
+        IPathingBehavior pathing = BaritoneAPI.getProvider().getPrimaryBaritone().getPathingBehavior();
+        String goal = String.valueOf(pathing.getGoal());
+        return (pathing.isPathing() ? "(moving) " : "(waiting) ") + goal.substring(0, Math.min(300, goal.length()));
     }
 
     private void end(String result) {

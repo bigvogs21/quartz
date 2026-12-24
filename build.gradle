@@ -1,0 +1,63 @@
+plugins {
+    id 'fabric-loom' version '1.10.5'
+}
+
+version = "${project.mod_version}+mc${project.minecraft_version}"
+group = 'io.github.bigvogs21'
+
+base {
+    archivesName = 'quartz-bot'
+}
+
+repositories {
+    // Baritone is not on a Maven repository, so take the jar from its GitHub release.
+    exclusiveContent {
+        forRepository {
+            ivy {
+                url = 'https://github.com/cabaletta/baritone/releases/download'
+                patternLayout { artifact 'v[revision]/[module]-[revision].[ext]' }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeGroup 'cabaletta' }
+    }
+}
+
+configurations {
+    productionRuntimeMods
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    // The "api" build keeps the baritone.api package names. It is shipped, unmodified, inside our jar.
+    modImplementation "cabaletta:baritone-api-fabric:${project.baritone_version}"
+    include "cabaletta:baritone-api-fabric:${project.baritone_version}"
+
+    productionRuntimeMods "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 21
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
+}
+
+// Starts a real, non-development client with the finished jar. CI uses it to check that the mod loads.
+tasks.register('prodClient', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    mods.from(configurations.productionRuntimeMods)
+}

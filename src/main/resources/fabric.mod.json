@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "quartz-bot",
+  "version": "${version}",
+  "name": "Quartz Bot",
+  "description": "Walks to nether quartz and mines it, using Baritone.",
+  "authors": ["bigvogs21"],
+  "contact": {
+    "sources": "https://github.com/bigvogs21/quartz"
+  },
+  "environment": "client",
+  "entrypoints": {
+    "client": ["io.github.bigvogs21.quartz.QuartzBotClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*",
+    "baritone": "*"
+  }
+}

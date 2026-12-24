@@ -3,6 +3,8 @@ package io.github.bigvogs21.quartz;
 import baritone.api.BaritoneAPI;
 import baritone.api.IBaritone;
 import baritone.api.Settings;
+import baritone.api.process.IMineProcess;
+import baritone.api.utils.BlockOptionalMetaLookup;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
@@ -13,14 +15,31 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 
+import java.util.function.Consumer;
+
 /** Runs one mining session at a time. Everything here is called on the client thread. */
 final class QuartzMiner {
+    /** Whether to target only ore with an open side. This is the one difference on the exposed-ore-only branch. */
+    private static final boolean EXPOSED_ONLY = true;
+    private static final String ORE = EXPOSED_ONLY ? "exposed quartz ore" : "quartz ore";
+
+    private static final int FIRST_SEARCH_LIMIT = 64;
+    private static final int SEARCH_GROWTH = 4;
+    private static final int NARROW_AGAIN_TICKS = 200;
+    private static final int SEARCH_RADIUS_CHUNKS = 32;
+
     private final Minecraft client = Minecraft.getInstance();
+    private final BorrowedSettings borrowed = new BorrowedSettings();
 
     private boolean running;
+    private boolean cancelledInBaritone;
     private int quartzAtStart;
-    private boolean savedExploreForBlocks;
-    private boolean savedAllowOnlyExposedOres;
+    private int oreAtStart;
+
+    private BlockOptionalMetaLookup target;
+    private int searchLimit;
+    private int ticksSinceSearch;
+    private int collectedAtSearch;
 
     void start() {
         LocalPlayer player = client.player;
@@ -41,22 +60,17 @@ final class QuartzMiner {
             return;
         }
 
-        // By default Baritone tunnels off to explore when it knows of no ore. Stop there instead.
-        Settings settings = BaritoneAPI.getSettings();
-        savedExploreForBlocks = settings.exploreForBlocks.value;
-        settings.exploreForBlocks.value = false;
-        // Only target ore with an open side, not ore buried in other blocks.
-        savedAllowOnlyExposedOres = settings.allowOnlyExposedOres.value;
-        settings.allowOnlyExposedOres.value = true;
         quartzAtStart = player.getInventory().countItem(Items.QUARTZ);
+        oreAtStart = player.getInventory().countItem(Items.NETHER_QUARTZ_ORE);
         running = true;
+        cancelledInBaritone = false;
+        borrowSettings();
+        target = new QuartzLookup();
 
-        // mine() scans the loaded chunks right away, and is no longer active if it found nothing.
-        baritone().getMineProcess().mine(Blocks.NETHER_QUARTZ_ORE);
-        if (baritone().getMineProcess().isActive()) {
-            say("Mining nearby exposed quartz. Use /quartz stop to stop.");
+        if (search(FIRST_SEARCH_LIMIT)) {
+            say("Mining nearby " + ORE + ". Use /quartz stop to stop.");
         } else {
-            finish("No reachable exposed quartz ore in the loaded area.");
+            finish("No reachable " + ORE + " in the loaded area. Ore touching lava is skipped.");
         }
     }
 
@@ -75,30 +89,110 @@ final class QuartzMiner {
         LocalPlayer player = client.player;
         if (player == null) {
             finish("Left the world.");
-        } else if (player.isDeadOrDying()) {
-            finish("You died, so mining stopped.");
-        } else if (player.level().dimension() != Level.NETHER) {
-            finish("You left the Nether, so mining stopped.");
-        } else if (!baritone().getMineProcess().isActive()) {
-            finish("No more reachable exposed quartz ore in the loaded area.");
-        } else {
-            String problem = findProblem(player);
-            if (problem != null) {
-                finish(problem);
-            }
+            return;
         }
+        if (player.isDeadOrDying()) {
+            finish("You died, so mining stopped.");
+            return;
+        }
+        if (player.level().dimension() != Level.NETHER) {
+            finish("You left the Nether, so mining stopped.");
+            return;
+        }
+        if (cancelledInBaritone) {
+            finish("Stopped.");
+            return;
+        }
+        String problem = findProblem(player);
+        if (problem != null) {
+            finish(problem);
+            return;
+        }
+
+        ticksSinceSearch++;
+        boolean collectedSome = collected(player) > collectedAtSearch;
+        if (!baritone().getMineProcess().isActive()) {
+            // Searching again forgets which ore was unreachable, so without progress only ever search wider.
+            boolean found = collectedSome
+                    ? search(FIRST_SEARCH_LIMIT)
+                    : !searchedEverything() && search(searchLimit * SEARCH_GROWTH);
+            if (!found) {
+                finish("No more reachable " + ORE + " in the loaded area. Ore touching lava is skipped.");
+            }
+        } else if (collectedSome && searchLimit > FIRST_SEARCH_LIMIT && ticksSinceSearch >= NARROW_AGAIN_TICKS) {
+            // A wide search is slow to repeat, and we may have reached a place that doesn't need one.
+            search(FIRST_SEARCH_LIMIT);
+        }
+    }
+
+    private void borrowSettings() {
+        Settings settings = BaritoneAPI.getSettings();
+        // By default Baritone tunnels off to explore when it knows of no ore.
+        borrowed.set(settings.exploreForBlocks, false);
+        borrowed.set(settings.allowOnlyExposedOres, EXPOSED_ONLY);
+        borrowed.set(settings.mineMaxOreLocationsCount, FIRST_SEARCH_LIMIT);
+        borrowed.set(settings.notificationOnMineFail, false);
+        Consumer<Component> chat = settings.logger.value;
+        borrowed.set(settings.logger, message -> {
+            String text = message.getString();
+            if (text.contains("ok canceled")) {
+                // The player used Baritone's own #stop.
+                cancelledInBaritone = true;
+            }
+            // Expected while the search widens, and we report the outcome ourselves.
+            if (!text.contains("No locations for")) {
+                chat.accept(message);
+            }
+        });
+    }
+
+    /**
+     * Starts mining, and returns whether there is anything to mine.
+     *
+     * <p>Baritone takes the first {@code mineMaxOreLocationsCount} ores it comes across and only then drops the
+     * unsuitable ones, such as buried ore. One chunk can hold more than the default 64, so usable ore a little
+     * further away is never looked at. Raise the limit until something usable turns up or all ore has been seen.
+     */
+    private boolean search(int firstLimit) {
+        IMineProcess mining = baritone().getMineProcess();
+        searchLimit = firstLimit;
+        ticksSinceSearch = 0;
+        collectedAtSearch = collected(client.player);
+        while (true) {
+            BaritoneAPI.getSettings().mineMaxOreLocationsCount.value = searchLimit;
+            // This scans right away, and is no longer active if it found nothing usable.
+            mining.mine(target);
+            if (mining.isActive()) {
+                return true;
+            }
+            if (searchedEverything()) {
+                return false;
+            }
+            searchLimit *= SEARCH_GROWTH;
+        }
+    }
+
+    private boolean searchedEverything() {
+        return BaritoneAPI.getProvider().getWorldScanner()
+                .scanChunkRadius(baritone().getPlayerContext(), target, searchLimit, 10, SEARCH_RADIUS_CHUNKS)
+                .size() < searchLimit;
     }
 
     private void finish(String reason) {
         running = false;
         baritone().getPathingBehavior().cancelEverything();
-        Settings settings = BaritoneAPI.getSettings();
-        settings.exploreForBlocks.value = savedExploreForBlocks;
-        settings.allowOnlyExposedOres.value = savedAllowOnlyExposedOres;
+        borrowed.restore();
         if (client.player != null) {
-            int gained = client.player.getInventory().countItem(Items.QUARTZ) - quartzAtStart;
-            say(reason + " Quartz collected: " + Math.max(0, gained) + ".");
+            Inventory inventory = client.player.getInventory();
+            int quartz = Math.max(0, inventory.countItem(Items.QUARTZ) - quartzAtStart);
+            int ore = Math.max(0, inventory.countItem(Items.NETHER_QUARTZ_ORE) - oreAtStart);
+            say(reason + " Collected: " + quartz + " quartz" + (ore > 0 ? " and " + ore + " quartz ore." : "."));
         }
+    }
+
+    private static int collected(LocalPlayer player) {
+        Inventory inventory = player.getInventory();
+        return inventory.countItem(Items.QUARTZ) + inventory.countItem(Items.NETHER_QUARTZ_ORE);
     }
 
     /** Returns why mining can't go on, or null if it can. */
@@ -107,8 +201,10 @@ final class QuartzMiner {
         if (!hasHotbarPickaxe(inventory)) {
             return "Put a pickaxe in your hotbar. Quartz ore drops nothing without one.";
         }
+        // Silk Touch drops the ore block instead of quartz.
         if (inventory.getFreeSlot() == -1
-                && inventory.getSlotWithRemainingSpace(new ItemStack(Items.QUARTZ)) == -1) {
+                && inventory.getSlotWithRemainingSpace(new ItemStack(Items.QUARTZ)) == -1
+                && inventory.getSlotWithRemainingSpace(new ItemStack(Items.NETHER_QUARTZ_ORE)) == -1) {
             return "Your inventory is full.";
         }
         return null;
@@ -130,6 +226,18 @@ final class QuartzMiner {
     private void say(String message) {
         if (client.player != null) {
             client.player.displayClientMessage(Component.literal("[Quartz] " + message), false);
+        }
+    }
+
+    /** Quartz ore, also picking up the ore blocks that Silk Touch drops. Baritone only expects quartz. */
+    private static final class QuartzLookup extends BlockOptionalMetaLookup {
+        QuartzLookup() {
+            super(Blocks.NETHER_QUARTZ_ORE);
+        }
+
+        @Override
+        public boolean has(ItemStack stack) {
+            return stack.is(Items.QUARTZ) || stack.is(Items.NETHER_QUARTZ_ORE);
         }
     }
 }

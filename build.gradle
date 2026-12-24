@@ -43,18 +43,6 @@ dependencies {
 sourceSets {
     worldtest {
         compileClasspath += main.compileClasspath + main.output
-        runtimeClasspath += main.runtimeClasspath + main.output
-    }
-}
-
-loom {
-    runs {
-        // Plays the mod in a real Nether world and logs whether it passed. Not part of the shipped jar.
-        worldTest {
-            client()
-            source sourceSets.worldtest
-            runDir = 'build/world-test'
-        }
     }
 }
 
@@ -78,4 +66,26 @@ processResources {
 // Starts a real, non-development client with the finished jar. CI uses it to check that the mod loads.
 tasks.register('prodClient', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
     mods.from(configurations.productionRuntimeMods)
+}
+
+// The world test plays the finished jar in a real Nether world. It is a separate mod and isn't shipped.
+// It needs a production client, because Baritone's minified jar doesn't start in a development one.
+tasks.register('worldTestJar', Jar) {
+    from sourceSets.worldtest.output
+    archiveClassifier = 'worldtest-dev'
+    destinationDirectory = layout.buildDirectory.dir('worldtest-libs')
+}
+
+tasks.register('remapWorldTestJar', net.fabricmc.loom.task.RemapJarTask) {
+    inputFile = tasks.named('worldTestJar').flatMap { it.archiveFile }
+    classpath.from sourceSets.worldtest.compileClasspath
+    archiveClassifier = 'worldtest'
+    destinationDirectory = layout.buildDirectory.dir('worldtest-libs')
+    addNestedDependencies = false
+}
+
+tasks.register('worldTest', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    mods.from(configurations.productionRuntimeMods)
+    mods.from(tasks.named('remapWorldTestJar'))
+    runDir = layout.buildDirectory.dir('world-test')
 }

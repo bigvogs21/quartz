@@ -16,7 +16,7 @@ Go to the Nether with a pickaxe in your hotbar.
 - `/quartz start` mines quartz ore in the loaded area that has at least one open side. Ore buried in other blocks is ignored until mining uncovers it.
 - `/quartz stop` stops.
 
-It skips ore touching lava, because mining it could let the lava out.
+It skips ore where mining would let lava out.
 
 It also stops when no reachable ore is left, your inventory is full, you have no pickaxe in your hotbar, you die, or you leave the Nether.
 

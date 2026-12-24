@@ -17,16 +17,12 @@ The owner tests a jar after each step.
 
 - Step 1: project, commands and session handling. Stops when there is no reachable ore, the inventory is full, there is no pickaxe in the hotbar, the player dies or leaves the Nether, or Baritone is cancelled another way (`#stop`).
 - CI builds the jar, checks that Minecraft starts with it, and runs a world test that mines ore in the Nether with a plain and a Silk Touch pickaxe.
-- `exposed-ore-only` branch: the same mod with Baritone's `allowOnlyExposedOres` turned on.
-- 0.1.1: the owner's first test of the exposed-only version, on their server, always answered "No reachable exposed quartz ore". Baritone looked at only the first 64 ores and dropped the buried ones afterwards. `QuartzMiner.search` now raises that limit until something usable turns up. Silk Touch drops (ore blocks) are now counted and picked up.
+- `exposed-ore-only` branch: the same mod with `EXPOSED_ONLY` turned on.
+- 0.1.1: the owner's first test of the exposed-only version, on their server, always answered "No reachable exposed quartz ore". Baritone's own mining (`MineProcess`) looks at only the first 64 ores, chunk by chunk, and drops the buried ones afterwards. Raising that limit worked but made it dig to far ore above or below instead of ore close by. The mod now has its own search (`OreFinder`) and Baritone process (`QuartzProcess`), and uses Baritone only for movement and digging. Silk Touch drops (ore blocks) are counted and picked up.
 
 ## Gotchas
 
-- Baritone settings are global, so change them through `BorrowedSettings`, which restores them when a session ends.
-- `exploreForBlocks` is turned off during a session. Otherwise Baritone tunnels off to look for ore when it knows of none.
-- `mine()` scans at once, and its process is already inactive when it returns if nothing was found.
-- Baritone skips ore with a liquid source beside it or any liquid above it, and most ore with flowing liquid beside it.
-- Calling `mine()` again clears Baritone's list of unreachable ore, so `QuartzMiner` only searches wider unless it has collected something. Otherwise it could retry the same ore forever.
-- `#stop` is noticed through Baritone's "ok canceled" chat message.
+- Unloaded chunks read as air, so check that a neighbour is loaded before treating ore as exposed.
+- Baritone won't break a block with a liquid source beside it or any liquid above it. Liquid beside it that is already falling is fine. `OreFinder` applies the same rule.
 - Baritone's minified jar crashes in Loom's development client (`runClient`), so tests use a production client.
 - By default Baritone only uses tools in the hotbar and only bridges with dirt, cobblestone, netherrack and stone.

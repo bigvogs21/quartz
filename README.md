@@ -13,7 +13,7 @@ Only the player who runs the bot needs the mod. The server doesn't.
 
 Go to the Nether with a pickaxe in your hotbar.
 
-- `/quartz start` mines quartz ore in the loaded area, including ore hidden behind other blocks.
+- `/quartz start` mines quartz ore in the loaded area that has at least one open side. Ore buried in other blocks is ignored until mining uncovers it.
 - `/quartz stop` stops.
 
 It also stops when no reachable ore is left, your inventory is full, you have no pickaxe in your hotbar, you die, or you leave the Nether.

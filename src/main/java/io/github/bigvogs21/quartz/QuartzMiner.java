@@ -20,6 +20,7 @@ final class QuartzMiner {
     private boolean running;
     private int quartzAtStart;
     private boolean savedExploreForBlocks;
+    private boolean savedAllowOnlyExposedOres;
 
     void start() {
         LocalPlayer player = client.player;
@@ -44,15 +45,18 @@ final class QuartzMiner {
         Settings settings = BaritoneAPI.getSettings();
         savedExploreForBlocks = settings.exploreForBlocks.value;
         settings.exploreForBlocks.value = false;
+        // Only target ore with an open side, not ore buried in other blocks.
+        savedAllowOnlyExposedOres = settings.allowOnlyExposedOres.value;
+        settings.allowOnlyExposedOres.value = true;
         quartzAtStart = player.getInventory().countItem(Items.QUARTZ);
         running = true;
 
         // mine() scans the loaded chunks right away, and is no longer active if it found nothing.
         baritone().getMineProcess().mine(Blocks.NETHER_QUARTZ_ORE);
         if (baritone().getMineProcess().isActive()) {
-            say("Mining nearby quartz. Use /quartz stop to stop.");
+            say("Mining nearby exposed quartz. Use /quartz stop to stop.");
         } else {
-            finish("No reachable quartz ore in the loaded area.");
+            finish("No reachable exposed quartz ore in the loaded area.");
         }
     }
 
@@ -76,7 +80,7 @@ final class QuartzMiner {
         } else if (player.level().dimension() != Level.NETHER) {
             finish("You left the Nether, so mining stopped.");
         } else if (!baritone().getMineProcess().isActive()) {
-            finish("No more reachable quartz ore in the loaded area.");
+            finish("No more reachable exposed quartz ore in the loaded area.");
         } else {
             String problem = findProblem(player);
             if (problem != null) {
@@ -88,7 +92,9 @@ final class QuartzMiner {
     private void finish(String reason) {
         running = false;
         baritone().getPathingBehavior().cancelEverything();
-        BaritoneAPI.getSettings().exploreForBlocks.value = savedExploreForBlocks;
+        Settings settings = BaritoneAPI.getSettings();
+        settings.exploreForBlocks.value = savedExploreForBlocks;
+        settings.allowOnlyExposedOres.value = savedAllowOnlyExposedOres;
         if (client.player != null) {
             int gained = client.player.getInventory().countItem(Items.QUARTZ) - quartzAtStart;
             say(reason + " Quartz collected: " + Math.max(0, gained) + ".");

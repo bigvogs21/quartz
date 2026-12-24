@@ -22,7 +22,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq xvfb libgl1-mesa-dri libglx-mesa0
-          timeout 900 xvfb-run -a ./gradlew runWorldTest > test.log 2>&1 || true
+          timeout 900 ./gradlew worldTest > test.log 2>&1 || true
           grep -E "world-test|\[CHAT\]" test.log || true
           if ! grep -q "WORLD TEST PASSED" test.log; then
             tail -n 150 test.log
